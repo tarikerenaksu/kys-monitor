@@ -47,6 +47,7 @@ jobs:
           EOF
 
       - name: Build mpy-cross and ESP32-S3 firmware
+        shell: bash
         run: |
           source /opt/esp/idf/export.sh
           cd /tmp/micropython
