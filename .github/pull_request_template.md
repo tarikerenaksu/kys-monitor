@@ -4,10 +4,11 @@
 
 ## Testing
 
-- [ ] Tested on ESP32-S3
-- [ ] Checked MicroPython compatibility
-- [ ] Checked that no credentials or device data are included
-- [ ] Checked Flash/network impact where applicable
+- [ ] `python -m unittest discover -s tests -v` passes
+- [ ] `python -m py_compile main.py` passes
+- [ ] Checked MicroPython compatibility (ESP32-S3)
+- [ ] Verified no credentials or `t3_*.json` device files are included
+- [ ] Checked RAM, Flash wear, and network impact where applicable
 
 ## Notes
 

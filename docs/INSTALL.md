@@ -1,108 +1,119 @@
-# Kurulum
+# Kurulum Rehberi
+
+Bu rehber, KYS Monitor'ün bir **ESP32-S3** kartına sıfırdan kurulumunu ve sık karşılaşılan sorunların çözümünü açıklar.
 
 ## Gereksinimler
 
-- ESP32-S3 DevKit v1.3
-- USB bağlantısı
-- `esptool`
-- MicroPython
-- `main.py` ve `index.html` dosyalarını karta yüklemek için Thonny veya benzeri bir araç
+- **Donanım:** ESP32-S3 DevKit v1.3 (SPIRAM destekli model önerilir) ve veri aktaran USB kablosu
+- **Ağ:** 2.4 GHz Wi-Fi ağı *(ESP32-S3 yalnızca 2.4 GHz destekler, 5 GHz ağlara bağlanmaz)*
+- **Yazılım:** Python 3, `esptool` (`pip install esptool`), güncel MicroPython ESP32-S3 SPIRAM firmware `.bin` dosyası
+- **Dosya yükleyici:** Thonny IDE veya `mpremote` (`pip install mpremote`)
 
-## 1. Flash belleği temizleyin
+---
 
-ESP32-S3'ü USB üzerinden bilgisayara bağlayın ve seri portunuzu belirleyin. Ardından Flash belleği silin:
+## 1. Seri Portu Belirleyin
 
-```bash
-esptool.py --chip esp32s3 --port /dev/ttyACM0 erase_flash
+ESP32-S3 kartını USB ile bilgisayara bağlayın:
+
+- **Windows:** Aygıt Yöneticisi → Bağlantı Noktaları (COM ve LPT) altında `COM3`, `COM4` vb.
+- **Linux:** `ls /dev/ttyACM* /dev/ttyUSB*` → genellikle `/dev/ttyACM0`
+- **macOS:** `ls /dev/cu.usbmodem*` → genellikle `/dev/cu.usbmodem14101`
+
+---
+
+## 2. Flash Belleği Temizleyin ve MicroPython Yükleyin
+
+Aşağıdaki komutlarda seri portu ve indirdiğiniz `.bin` dosya adını kendi kurulumunuza göre değiştirin:
+
+### Windows (PowerShell / CMD)
+
+```powershell
+python -m esptool --chip esp32s3 --port COM3 erase_flash
+python -m esptool --chip esp32s3 --port COM3 --baud 460800 write_flash -z 0x0 ESP32_GENERIC_S3-SPIRAM_OCT.bin
 ```
 
-`/dev/ttyACM0` kısmını kendi seri portunuzla değiştirin.
-
-## 2. MicroPython yükleyin
-
-MicroPython firmware'ini karta yazın:
+### Linux / macOS
 
 ```bash
-esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 460800 write_flash -z 0x0 ESP32_GENERIC_S3-SPIRAM_OCT-20260818-v1.29.0-preview.731.g1c3c201149.bin
+python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 erase_flash
+python3 -m esptool --chip esp32s3 --port /dev/ttyACM0 --baud 460800 write_flash -z 0x0 ESP32_GENERIC_S3-SPIRAM_OCT.bin
 ```
 
-Firmware dosyasının adını ve seri portu kendi kurulumunuza göre değiştirin.
+> Kart yükleme moduna otomatik geçmezse `BOOT` tuşuna basılı tutarken `RST` tuşuna bir kez basıp bırakın, ardından `BOOT` tuşunu bırakın.
 
-## 3. `main.py` dosyasını yapılandırın
+---
 
-`main.py` dosyasını karta yüklemeden önce dosyanın başındaki Wi-Fi ve T3 KYS hesap bilgilerini düzenleyin:
+## 3. `main.py` Dosyasını Yapılandırın
+
+`main.py` dosyasının üst kısmındaki `AYARLAR` bölümünde en az bir Wi-Fi profili tanımlayın:
 
 ```python
 WIFI_PROFILES = [
-    {
-        "ssid": "WiFi_ADI",
-        "password": "WiFi_SIFRE"
-    }
+    {"ssid": "EvWiFi", "password": "EvWiFi_Sifresi"},
+    {"ssid": "TelefonHotspot", "password": "Hotspot_Sifresi"},
 ]
 
 T3_EMAIL = "T3_KYS_KULLANICI_ADI_VEYA_EPOSTA"
 T3_PASSWORD = "T3_KYS_SIFRE"
 ```
 
-`WIFI_PROFILES` bölümüne kullanılacak Wi-Fi ağını ve parolasını girin.
+- Birden fazla Wi-Fi ağı eklerseniz cihaz sırayla bağlanmayı dener.
+- `T3_EMAIL` ve `T3_PASSWORD` alanlarını isterseniz burada doldurabilir, isterseniz cihaz Wi-Fi'ye bağlandıktan sonra web arayüzündeki **Ayarlar** sekmesinden girebilirsiniz.
 
-Birden fazla ağ kullanılacaksa listeye ek profiller ekleyebilirsiniz:
+---
 
-```python
-WIFI_PROFILES = [
-    {
-        "ssid": "EvWiFi",
-        "password": "EvWiFi_Sifresi"
-    },
-    {
-        "ssid": "TelefonHotspot",
-        "password": "Hotspot_Sifresi"
-    }
-]
+## 4. `main.py` ve `index.html` Dosyalarını Karta Yükleyin
+
+Karta yalnızca bu iki dosyayı **kök dizine ve aynı adlarla** yükleyin:
+
+### Seçenek A — `mpremote` (Hızlı)
+
+```bash
+mpremote connect /dev/ttyACM0 fs cp main.py :main.py
+mpremote connect /dev/ttyACM0 fs cp index.html :index.html
+mpremote connect /dev/ttyACM0 reset
 ```
 
-`T3_EMAIL` alanına T3 KYS hesabınızın kullanıcı adı veya e-posta bilgisini, `T3_PASSWORD` alanına hesabınızın parolasını girin.
+*(Windows için `/dev/ttyACM0` yerine `COM3` yazın.)*
 
-Bu bilgiler tanımlanmadan uygulama başlatılmaz.
+### Seçenek B — Thonny IDE
 
-## 4. Dosyaları karta yükleyin
+1. Thonny'de sağ alttan **MicroPython (ESP32)** yorumlayıcısını ve doğru portu seçin.
+2. `main.py` dosyasını açın → **Dosya → Farklı Kaydet → MicroPython device** → `main.py` olarak kaydedin.
+3. `index.html` dosyasını açın → **Dosya → Farklı Kaydet → MicroPython device** → `index.html` olarak kaydedin.
+4. Kartın `RST` tuşuna basın veya Thonny'den yeniden başlatın.
 
-ESP32-S3'e aşağıdaki iki dosyayı **aynı dosya adlarıyla** yükleyin:
+---
+
+## 5. Dashboard'a Bağlanın
+
+Seri konsolda şu satırı gördüğünüzde cihaz hazırdır:
 
 ```text
-main.py
-index.html
+[T3] Wi-Fi bağlandı (SSID: EvWiFi / IP: 192.168.1.50)
+[T3] Dashboard portu: 80
 ```
 
-Dosyaları yükledikten sonra kartı yeniden başlatın.
+Aynı yerel ağdaki tarayıcıdan `http://192.168.1.50/` adresini açın.
 
-## 5. Dashboard'u açın
+---
 
-Kart Wi-Fi ağına bağlandıktan sonra cihazın yerel IP adresini bulun ve tarayıcıdan açın:
+## Sorun Giderme
 
-```text
-http://CIHAZ_IP_ADRESI/
-```
+| Belirti | Olası Neden ve Çözüm |
+| --- | --- |
+| `Wi-Fi bağlantı timeout` | Ağın **2.4 GHz** olduğundan ve SSID/parolanın büyük-küçük harf duyarlı olarak doğru yazıldığından emin olun. |
+| `NTP uyarısı` veya TLS hatası | Modeminizin internet erişimini ve DNS çıkışını kontrol edin; TLS sertifika doğrulaması için doğru saat önemlidir. |
+| `MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE` (`-30592`) | `t3kys.com` sunucusu yalnızca **TLS 1.3** kabul ediyorsa, standart MicroPython firmware'leri (yalnızca TLS 1.2) el sıkışmayı tamamlayamaz. `CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y` ile derlenmiş bir ESP32-S3 MicroPython firmware'i gerekir. |
+| `Login başarısız; sessionid alınamadı` | **Ayarlar** sekmesinden T3 KYS kullanıcı adı ve parolasını tekrar girip **Kaydet ve Uygula** butonuna basın. |
+| `Sunucu WAF challenge döndürdü` | T3 KYS tarafı geçici koruma ekranı döndürdü; cihaz artan bekleme süresiyle otomatik olarak yeniden dener. |
+| Dashboard açılmıyor | Bilgisayar/telefonun ESP32-S3 ile aynı yerel ağda olduğunu ve IP adresinin `https://` değil `http://` ile açıldığını kontrol edin. |
+| RGB LED farklı renkte/yanmıyor | `main.py` içindeki `LED_PIN` (48) ve `LED_SCK_PIN` (39) değerleri ESP32-S3 DevKit v1.3 içindir; farklı kartlarda uyumsuzluk olabilir. |
 
-İlk açılışta yarışma ayrıntıları alınacağı için başlangıç taraması normalden uzun sürebilir.
+---
 
-## 6. Ayarları dashboard üzerinden yönetin
+## Önemli Notlar
 
-Dashboard'un ayarlar bölümünden aşağıdaki değerleri daha sonra değiştirebilirsiniz:
-
-- Wi-Fi profilleri
-- T3 KYS kullanıcı adı/e-posta
-- T3 KYS parolası
-- Normal kontrol aralığı
-- Minimum kontrol aralığı
-- Maksimum kontrol aralığı
-
-Ayarlar cihazın yerel Flash dosya sisteminde saklanır.
-
-## Önemli notlar
-
-- Uygulamayı yalnızca güvendiğiniz yerel ağlarda çalıştırın.
-- Dashboard için ayrı bir web giriş ekranı bulunmaz.
-- `main.py` ve `index.html` dosyalarını karta yüklemeden önce dosya adlarının değiştirilmediğinden emin olun.
-- Cihazın yerel Flash belleğine ayar ve uygulama verileri yazılır. Gereksiz yazma işlemlerinden kaçının.
-- T3 KYS hesap bilgilerini ve Wi-Fi bilgilerini güvenli tutun.
+- Gerçek Wi-Fi ve T3 KYS parolalarınızı hiçbir zaman herkese açık bir git deposuna yüklemeyin.
+- Dashboard'u yalnızca güvendiğiniz yerel ağda kullanın; port 80'i internete açmayın.
+- Ayrıntılı güvenlik ve sorumluluk bilgileri için [`SECURITY.md`](../SECURITY.md) ve [`DISCLAIMER.md`](../DISCLAIMER.md) dosyalarına bakın.

@@ -1,0 +1,73 @@
+name: Build ESP32-S3 MicroPython (TLS 1.3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      micropython_ref:
+        description: "MicroPython git tag or branch (default: master)"
+        required: false
+        default: "master"
+      board_variant:
+        description: "ESP32_GENERIC_S3 board variant (SPIRAM_OCT or SPIRAM)"
+        required: false
+        default: "SPIRAM_OCT"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.5.6
+
+    steps:
+      - name: Clone MicroPython
+        run: |
+          git config --global --add safe.directory '*'
+          git clone --depth 1 --branch "${{ inputs.micropython_ref || 'master' }}" https://github.com/micropython/micropython.git /tmp/micropython
+
+      - name: Enable TLS 1.3 in ESP32 sdkconfig
+        run: |
+          cat << 'EOF' >> /tmp/micropython/ports/esp32/boards/sdkconfig.base
+
+          # KYS Monitor: Enable TLS 1.3 alongside TLS 1.2 for modern HTTPS endpoints (e.g. t3kys.com)
+          CONFIG_MBEDTLS_SSL_PROTO_TLS1_2=y
+          CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
+          CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=y
+          CONFIG_MBEDTLS_SSL_TLS1_3_COMPATIBILITY_MODE=y
+          CONFIG_MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED=y
+          CONFIG_MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_PSK_ENABLED=y
+          CONFIG_MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_PSK_EPHEMERAL_ENABLED=y
+          CONFIG_MBEDTLS_CLIENT_SSL_SESSION_TICKETS=y
+          CONFIG_MBEDTLS_HKDF_C=y
+          CONFIG_MBEDTLS_ECP_DP_SECP256R1_ENABLED=y
+          CONFIG_MBEDTLS_ECP_DP_SECP384R1_ENABLED=y
+          CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
+          CONFIG_MBEDTLS_GCM_C=y
+          CONFIG_MBEDTLS_SHA256_C=y
+          CONFIG_MBEDTLS_SHA384_C=y
+          EOF
+
+      - name: Build mpy-cross and ESP32-S3 firmware
+        run: |
+          source /opt/esp/idf/export.sh
+          cd /tmp/micropython
+          make -j"$(nproc)" -C mpy-cross
+          VARIANT="${{ inputs.board_variant || 'SPIRAM_OCT' }}"
+          make -C ports/esp32 BOARD=ESP32_GENERIC_S3 BOARD_VARIANT="$VARIANT" submodules
+          make -j"$(nproc)" -C ports/esp32 BOARD=ESP32_GENERIC_S3 BOARD_VARIANT="$VARIANT"
+
+          BUILD_DIR="ports/esp32/build-ESP32_GENERIC_S3-${VARIANT}"
+          echo "=== Verifying TLS 1.3 flags in generated sdkconfig ==="
+          grep -E "^CONFIG_MBEDTLS_SSL_PROTO_TLS1_[23]=" "$BUILD_DIR/sdkconfig"
+          grep -q "^CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y$" "$BUILD_DIR/sdkconfig"
+
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          OUT_NAME="ESP32_GENERIC_S3-${VARIANT}-TLS13.bin"
+          cp "$BUILD_DIR/firmware.bin" "${GITHUB_WORKSPACE}/dist/${OUT_NAME}"
+          ls -lh "${GITHUB_WORKSPACE}/dist/${OUT_NAME}"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32s3-micropython-tls13
+          path: dist/*.bin
+          retention-days: 30

@@ -2,27 +2,28 @@
 
 Thanks for your interest in KYS Monitor.
 
-## Before opening an issue
+## Before Opening an Issue
 
 - Check existing issues first.
-- Confirm that the problem is reproducible on a supported ESP32-S3 setup.
-- Do not include passwords, session cookies, Wi-Fi credentials, personal application data or other secrets.
+- Confirm that the problem is reproducible on a supported ESP32-S3 setup or via the local test suite.
+- **Never** include passwords, session cookies, Wi-Fi credentials, personal application data, or other secrets.
 
-## Pull requests
+## Pull Requests
 
 Please keep pull requests focused and include:
 
 - a clear description of the change;
-- the hardware and MicroPython version used for testing;
+- the hardware and MicroPython version used for testing (if applicable);
 - reproduction steps for bug fixes;
-- any relevant memory, Flash or network impact.
+- any relevant RAM, Flash wear, or network impact.
 
 Before submitting, verify that:
 
-- no credentials or device-specific JSON files are included;
-- `main.py` remains valid Python/MicroPython syntax;
+- all automated tests pass (`python -m unittest discover -s tests -v`);
+- `main.py` compiles cleanly (`python -m py_compile main.py`) and stays MicroPython-compatible;
+- no credentials or generated `t3_*.json` files are included;
 - unrelated formatting changes are avoided.
 
 ## Scope
 
-Changes should preserve the project's lightweight ESP32-S3 design and avoid adding desktop/server dependencies unless there is a clear reason to do so.
+Changes should preserve the project's two-file ESP32-S3 deployment model (`main.py` + `index.html`) and avoid adding desktop/server runtime dependencies.
