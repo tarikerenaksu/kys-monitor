@@ -1352,6 +1352,7 @@ def iter_application_rows():
 
         start += row_count
         draw += 1
+        poll_web_server()
         _sleep_ms(150)
 
     del seen_ids
@@ -1775,20 +1776,63 @@ def schedule_next_check():
 # YARIŞMA DETAYI HTML PARSER VE ÖNBELLEK
 # ============================================================
 
-def _find_all_positions(text, marker, start_pos=0):
+def _find_all_positions_bytes(data, marker, start_pos=0):
     positions = []
     pos = max(0, int(start_pos))
     step = len(marker)
     if step <= 0:
         return positions
-    n = len(text)
+    n = len(data)
     while pos < n:
-        found = text.find(marker, pos)
+        found = data.find(marker, pos)
         if found < 0:
             break
         positions.append(found)
         pos = found + step
     return positions
+
+
+def _extract_div_from_pos_bytes(data, div_start, max_span=98304):
+    # MicroPython'da bytes.find(sub, pos) O(1) offset kullanır; str.find UTF-8 yüzünden O(pos)'tur.
+    window = data[div_start:div_start + max_span]
+    pos = 0
+    depth = 0
+    n = len(window)
+    while pos < n:
+        open_pos = window.find(b"<div", pos)
+        close_pos = window.find(b"</div", pos)
+        if close_pos < 0:
+            return b""
+        if open_pos >= 0 and open_pos < close_pos:
+            depth += 1
+            gt = window.find(b">", open_pos)
+            if gt < 0:
+                return b""
+            pos = gt + 1
+        else:
+            depth -= 1
+            gt = window.find(b">", close_pos)
+            pos = (gt + 1) if gt >= 0 else (close_pos + 6)
+            if depth == 0:
+                return window[:pos]
+    return b""
+
+
+def _extract_div_by_id_bytes(data, element_id):
+    if not element_id:
+        return ""
+    eid = element_id.encode("utf-8")
+    p1 = data.find(b'id="' + eid + b'"')
+    p2 = data.find(b"id='" + eid + b"'")
+    if p1 < 0 and p2 < 0:
+        return ""
+    id_pos = p1 if p2 < 0 or (0 <= p1 < p2) else p2
+    search_from = max(0, id_pos - 512)
+    div_start = data.rfind(b"<div", search_from, id_pos)
+    if div_start < 0:
+        return ""
+    block = _extract_div_from_pos_bytes(data, div_start)
+    return block.decode("utf-8", "ignore") if block else ""
 
 
 def _find_attr_target_ids(block, attr_name="data-bs-target"):
@@ -2151,28 +2195,35 @@ def parse_competition_detail_html(html, fallback_program=""):
         "notes": [],
     }
 
-    raw = str(html or "")
-    if not raw:
+    raw_str = str(html or "")
+    if not raw_str:
         return result
 
     try:
-        title_text = _extract_inner_text_after(raw, 'class="text-dark-75 fw-bold')
-        if title_text:
-            result["title"] = title_text
+        raw_bytes = raw_str.encode("utf-8")
+        del raw_str
+        gc.collect()
+
+        title_pos = raw_bytes.find(b'class="text-dark-75 fw-bold')
+        if title_pos >= 0:
+            title_chunk = raw_bytes[title_pos:title_pos + 512].decode("utf-8", "ignore")
+            title_text = _extract_inner_text_after(title_chunk, 'class="text-dark-75 fw-bold')
+            if title_text:
+                result["title"] = title_text
         if result["program"]:
             result["title"] = result["program"]
 
-        timeline_positions = _find_all_positions(raw, 'class="timeline-item')
+        timeline_positions = _find_all_positions_bytes(raw_bytes, b'class="timeline-item')
         if not timeline_positions:
-            timeline_positions = _find_all_positions(raw, "class='timeline-item")
+            timeline_positions = _find_all_positions_bytes(raw_bytes, b"class='timeline-item")
 
         events = []
         scored = []
         seen_events = set()
 
         for idx, pos in enumerate(timeline_positions):
-            end = timeline_positions[idx + 1] if idx + 1 < len(timeline_positions) else min(len(raw), pos + 50000)
-            block = raw[pos:end]
+            end = timeline_positions[idx + 1] if idx + 1 < len(timeline_positions) else min(len(raw_bytes), pos + 32768)
+            block = raw_bytes[pos:min(end, pos + 32768)].decode("utf-8", "ignore")
 
             event_title = (
                 _extract_inner_text_after(block, 'class="text-dark-75 fw-bold')
@@ -2210,7 +2261,7 @@ def parse_competition_detail_html(html, fallback_program=""):
                         detail_modal_ids.append(tid)
 
             for tid in detail_modal_ids:
-                modal = _extract_div_by_id(raw, tid)
+                modal = _extract_div_by_id_bytes(raw_bytes, tid)
                 if not modal:
                     continue
                 modal_title = _extract_modal_title(modal)
@@ -2298,16 +2349,18 @@ def parse_competition_detail_html(html, fallback_program=""):
             search = 0
             last_score = None
             while True:
-                p = raw.find("Puan :", search)
+                p = raw_bytes.find(b"Puan :", search)
                 if p < 0:
-                    p = raw.find("Puan:", search)
+                    p = raw_bytes.find(b"Puan:", search)
                 if p < 0:
                     break
-                tok = _extract_numeric_token(raw[p:p + 600])
+                tail = raw_bytes[p:p + 600].decode("utf-8", "ignore")
+                tok = _extract_numeric_token(tail)
                 if tok:
                     last_score = tok
                 search = p + 5
             result["score"] = last_score
+        del raw_bytes
     except Exception as exc:
         log("Detay HTML parse hatası: {}".format(exc))
 
@@ -2384,6 +2437,8 @@ def sync_competition_details(applications, affected_ids=None, force_all=False):
     changed = False
 
     for app in applications:
+        poll_web_server()
+        feed_watchdog()
         rid = str(app.get("id", "")).strip()
         program = clean_html(app.get("program"))
         if not rid:
@@ -2536,12 +2591,14 @@ def perform_check():
         del competitions
         gc.collect()
 
-        # Eksik veya değişen detayları eşitle
-        sync_competition_details(
-            applications,
-            affected_ids=changed_ids,
-            force_all=first_scan,
-        )
+        # İlk açılışta dashboard'u geciktirmemek için yalnızca değişen kayıtların detayını
+        # arka planda yenile; diğer detaylar "Detay" tıklandığında anında çekilip önbelleğe alınır.
+        if not first_scan and changed_ids:
+            sync_competition_details(
+                applications,
+                affected_ids=changed_ids,
+                force_all=False,
+            )
         applications = None
         gc.collect()
 
@@ -3125,7 +3182,12 @@ def read_http_request(client):
     buf = b""
     header_end = -1
     while header_end < 0 and len(buf) < MAX_HTTP_HEADER_BYTES:
-        chunk = client.recv(1024)
+        try:
+            chunk = client.recv(1024)
+        except OSError:
+            if not buf:
+                return None, None, b""
+            break
         if not chunk:
             break
         buf += chunk
