@@ -117,6 +117,8 @@ http://CIHAZ_IP_ADRESI/
 
 ## Durum LED'i
 
+![ESP32-S3 RGB LED durum göstergeleri](docs/screenshots/led-states.png)
+
 | Öncelik | Durum | LED Rengi |
 | --- | --- | --- |
 | 1 (En yüksek) | Okunmamış değişiklik var | Yeşil |
@@ -172,7 +174,8 @@ TLS 1.3 destekli firmware'i kendiniz derlemek isterseniz depoyu fork'layıp GitH
 │       ├── dashboard-dark.png
 │       ├── detail-dark.png
 │       ├── changes-dark.png
-│       └── dashboard-light.png
+│       ├── dashboard-light.png
+│       └── led-states.png
 ├── .github/
 │   ├── workflows/
 │   │   ├── build-esp32s3-tls13.yml          # ESP-IDF v5.5.6 TLS 1.3 MicroPython derleyici
